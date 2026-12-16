@@ -34,14 +34,12 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     app = FastAPI(title="Meridian EMS", version="1.0.0", docs_url="/api/docs", redoc_url=None)
     supabase_url = os.environ.get("SUPABASE_URL")
     supabase_secret = os.environ.get("SUPABASE_SECRET_KEY")
-    if db_path is None and supabase_url and supabase_secret:
-        try:
-            repo: Any = SupabaseEMSRepository(supabase_url, supabase_secret)
-        except Exception as exc:
-            print(f"[WARN] Supabase unavailable ({exc}); falling back to local SQLite.")
-            repo = EMSRepository(db_path=db_path)
+    if db_path is not None:
+        repo: Any = EMSRepository(db_path=db_path)
     else:
-        repo = EMSRepository(db_path=db_path)
+        if not supabase_url or not supabase_secret:
+            raise RuntimeError("SUPABASE_URL and SUPABASE_SECRET_KEY must be set in .env")
+        repo = SupabaseEMSRepository(supabase_url, supabase_secret)
     limiter = RateLimiter()
 
     @app.middleware("http")
