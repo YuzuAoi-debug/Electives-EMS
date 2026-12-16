@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import os
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from postgrest.exceptions import APIError
 
 from app.db import EMSRepository
 from app.schemas import EmployeeCreate, EmployeeUpdate, LeaveCreate, LeaveReview, LoginRequest
+from app.supabase_repo import SupabaseEMSRepository
 from app.security import (
     SECURITY_HEADERS,
     SESSION_COOKIE_NAME,
@@ -25,8 +30,14 @@ PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
 
 
 def create_app(db_path: Optional[str] = None) -> FastAPI:
+    load_dotenv()
     app = FastAPI(title="Meridian EMS", version="1.0.0", docs_url="/api/docs", redoc_url=None)
-    repo = EMSRepository(db_path=db_path)
+    supabase_url = os.environ.get("SUPABASE_URL")
+    supabase_secret = os.environ.get("SUPABASE_SECRET_KEY")
+    if db_path is None and supabase_url and supabase_secret:
+        repo: Any = SupabaseEMSRepository(supabase_url, supabase_secret)
+    else:
+        repo = EMSRepository(db_path=db_path)
     limiter = RateLimiter()
 
     @app.middleware("http")
@@ -150,7 +161,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     ):
         try:
             emp = repo.create_employee(body.model_dump())
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, APIError):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Employee email or code already exists")
         ip = request.client.host if request.client else "unknown"
         repo.log_audit(str(user["uid"]), str(user["email"]), "EMPLOYEE_CREATE", "employee", emp["id"], f"Created {emp['full_name']} ({emp['employee_code']})", ip)
@@ -165,7 +176,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     ):
         try:
             emp = repo.update_employee(employee_id, body.model_dump(exclude_unset=True))
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, APIError):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already in use")
         if not emp:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
@@ -242,4 +253,4 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     return app
 
 
-app = create_app()
+app = None if "pytest" in sys.modules else create_app()

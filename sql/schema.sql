@@ -59,3 +59,6 @@ CREATE INDEX IF NOT EXISTS idx_employees_status ON employees(status);
 CREATE INDEX IF NOT EXISTS idx_leave_employee ON leave_requests(employee_id);
 CREATE INDEX IF NOT EXISTS idx_leave_status ON leave_requests(status);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+-- Supabase service_role permissions (uncomment and run in Supabase SQL Editor):
+-- GRANT ALL ON TABLE public.employees, public.users, public.leave_requests, public.audit_logs TO service_role;
