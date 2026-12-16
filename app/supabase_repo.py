@@ -77,6 +77,15 @@ class SupabaseEMSRepository:
         )
         return res.data[0] if res.data else None
 
+    def update_user_password(self, user_id: str, new_password_hash: str) -> bool:
+        res = (
+            self.client.table("users")
+            .update({"password_hash": new_password_hash})
+            .eq("id", user_id)
+            .execute()
+        )
+        return bool(res.data)
+
     def list_employees(
         self,
         search: Optional[str] = None,

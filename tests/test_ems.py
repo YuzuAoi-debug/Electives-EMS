@@ -129,3 +129,56 @@ def test_leave_workflow(client: TestClient):
     )
     assert rev.status_code == 200
     assert rev.json()["item"]["status"] == "APPROVED"
+
+
+def test_analytics_balances_and_exports(client: TestClient):
+    _login(client, "jonas.lindqvist@meridian.corp")
+    emp_analytics = client.get("/api/analytics")
+    assert emp_analytics.status_code == 200
+    assert emp_analytics.json()["salary_bands"] is None
+
+    bal = client.get("/api/leaves/balances")
+    assert bal.status_code == 200
+    assert any(b["type"] == "ANNUAL" and b["allowance"] == 20 for b in bal.json()["balances"])
+
+    _login(client, "elena.vance@meridian.corp")
+    adm_analytics = client.get("/api/analytics")
+    assert adm_analytics.status_code == 200
+    assert len(adm_analytics.json()["salary_bands"]) > 0
+
+    csv_emp = client.get("/api/employees/export")
+    assert csv_emp.status_code == 200
+    assert "text/csv" in csv_emp.headers["content-type"]
+
+    csv_audit = client.get("/api/audit-logs/export")
+    assert csv_audit.status_code == 200
+
+
+def test_password_change_and_account_lockout(client: TestClient):
+    _login(client, "jonas.lindqvist@meridian.corp")
+    pw = client.patch(
+        "/api/auth/password",
+        json={"current_password": "Password123!", "new_password": "NewPassword456!"},
+    )
+    assert pw.status_code == 200
+
+    # 5 failed attempts trigger 423 Locked
+    for _ in range(4):
+        r = _login(client, "elena.vance@meridian.corp", "WrongPass999!")
+        assert r.status_code == 401
+    locked = _login(client, "elena.vance@meridian.corp", "WrongPass999!")
+    assert locked.status_code == 423
+
+
+def test_bulk_csv_import(client: TestClient):
+    _login(client, "elena.vance@meridian.corp")
+    csv_body = (
+        "full_name,email,department,title,role,status,location,hire_date,base_salary\n"
+        "Nadia Petrova,nadia.petrova@meridian.corp,Engineering,QA Engineer,EMPLOYEE,ACTIVE,Warsaw,2026-05-01,95000\n"
+    )
+    res = client.post(
+        "/api/employees/import",
+        files={"file": ("employees.csv", csv_body.encode("utf-8"), "text/csv")},
+    )
+    assert res.status_code == 200
+    assert res.json()["imported"] == 1

@@ -144,3 +144,37 @@ class RateLimiter:
             return False, retry_after
         bucket.append(now)
         return True, 0
+
+
+class AccountLockout:
+    """Tracks failed login attempts per email and locks account after threshold."""
+
+    def __init__(self, max_attempts: int = 5, lockout_seconds: int = 900) -> None:
+        self.max_attempts = max_attempts
+        self.lockout_seconds = lockout_seconds
+        self._failures: Dict[str, int] = defaultdict(int)
+        self._locked_until: Dict[str, float] = {}
+
+    def is_locked(self, email: str) -> Tuple[bool, int]:
+        key = email.lower().strip()
+        until = self._locked_until.get(key, 0.0)
+        now = time.time()
+        if until > now:
+            return True, max(1, int(until - now))
+        if until:
+            self._locked_until.pop(key, None)
+            self._failures.pop(key, None)
+        return False, 0
+
+    def record_failure(self, email: str) -> Tuple[bool, int]:
+        key = email.lower().strip()
+        self._failures[key] += 1
+        if self._failures[key] >= self.max_attempts:
+            self._locked_until[key] = time.time() + self.lockout_seconds
+            return True, self.lockout_seconds
+        return False, 0
+
+    def reset(self, email: str) -> None:
+        key = email.lower().strip()
+        self._failures.pop(key, None)
+        self._locked_until.pop(key, None)

@@ -1,26 +1,32 @@
 from __future__ import annotations
 
+import csv
+import io
 import os
 import sqlite3
 import sys
+from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from postgrest.exceptions import APIError
 
 from app.db import EMSRepository
-from app.schemas import EmployeeCreate, EmployeeUpdate, LeaveCreate, LeaveReview, LoginRequest
+from app.schemas import EmployeeCreate, EmployeeUpdate, LeaveCreate, LeaveReview, LoginRequest, PasswordChangeRequest
 from app.supabase_repo import SupabaseEMSRepository
 from app.security import (
     SECURITY_HEADERS,
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
+    AccountLockout,
     RateLimiter,
     create_session_token,
+    hash_password,
     has_permission,
     verify_password,
     verify_session_token,
@@ -41,6 +47,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             raise RuntimeError("SUPABASE_URL and SUPABASE_SECRET_KEY must be set in .env")
         repo = SupabaseEMSRepository(supabase_url, supabase_secret)
     limiter = RateLimiter()
+    lockout = AccountLockout(max_attempts=5, lockout_seconds=900)
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
@@ -98,10 +105,28 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/auth/login")
     def login(body: LoginRequest, request: Request, response: Response):
+        ip = request.client.host if request.client else "unknown"
+        locked, retry = lockout.is_locked(body.email)
+        if locked:
+            raise HTTPException(
+                status_code=423,
+                detail=f"Account temporarily locked due to repeated failed attempts. Try again in {retry}s.",
+                headers={"Retry-After": str(retry)},
+            )
+
         user = repo.get_user_by_email(body.email)
         if not user or not verify_password(body.password, user["password_hash"]):
+            now_locked, lock_secs = lockout.record_failure(body.email)
+            if now_locked:
+                repo.log_audit("system", body.email, "AUTH_LOCKOUT", "user", body.email, f"Locked for {lock_secs}s after 5 failed attempts", ip)
+                raise HTTPException(
+                    status_code=423,
+                    detail=f"Account locked for {lock_secs}s due to repeated failed login attempts.",
+                    headers={"Retry-After": str(lock_secs)},
+                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
+        lockout.reset(body.email)
         token = create_session_token(user["id"], user["employee_id"], user["email"], user["role"])
         response.set_cookie(
             key=SESSION_COOKIE_NAME,
@@ -111,7 +136,6 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             max_age=SESSION_TTL_SECONDS,
             path="/",
         )
-        ip = request.client.host if request.client else "unknown"
         repo.log_audit(user["id"], user["email"], "AUTH_LOGIN", "user", user["id"], "Session started", ip)
         return {
             "user": {
@@ -121,6 +145,21 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                 "role": user["role"],
             }
         }
+
+    @app.patch("/api/auth/password")
+    def change_password(
+        body: PasswordChangeRequest,
+        request: Request,
+        user: Dict[str, Any] = Depends(get_current_user),
+    ):
+        db_user = repo.get_user_by_email(str(user["email"]))
+        if not db_user or not verify_password(body.current_password, db_user["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+        new_hash = hash_password(body.new_password)
+        repo.update_user_password(str(user["uid"]), new_hash)
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "AUTH_PASSWORD_CHANGE", "user", str(user["uid"]), "Password updated", ip)
+        return {"ok": True}
 
     @app.post("/api/auth/logout")
     def logout(request: Request, response: Response):
@@ -244,6 +283,135 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         user: Dict[str, Any] = Depends(require_permission("audit:read")),
     ):
         return {"items": repo.list_audit_logs(limit=limit)}
+
+    @app.get("/api/analytics")
+    def get_analytics(user: Dict[str, Any] = Depends(require_permission("employees:read"))):
+        employees = repo.list_employees()
+        leaves = repo.list_leaves() if user["role"] != "EMPLOYEE" else repo.list_leaves(employee_id=str(user["eid"]))
+
+        dept_counts = Counter(e["department"] for e in employees)
+        status_counts = Counter(e["status"] for e in employees)
+
+        monthly_leaves: Dict[str, int] = defaultdict(int)
+        for lv in leaves:
+            month_key = str(lv["start_date"])[:7]
+            monthly_leaves[month_key] += 1
+
+        salary_bands = None
+        if has_permission(str(user["role"]), "employees:read_compensation"):
+            by_dept: Dict[str, List[int]] = defaultdict(list)
+            for e in employees:
+                if e.get("base_salary") is not None:
+                    by_dept[e["department"]].append(int(e["base_salary"]))
+            salary_bands = [
+                {
+                    "department": dept,
+                    "count": len(vals),
+                    "min": min(vals),
+                    "avg": round(sum(vals) / len(vals)),
+                    "max": max(vals),
+                }
+                for dept, vals in sorted(by_dept.items())
+            ]
+
+        return {
+            "by_department": [{"department": k, "count": v} for k, v in sorted(dept_counts.items())],
+            "by_status": [{"status": k, "count": v} for k, v in sorted(status_counts.items())],
+            "monthly_leaves": [{"month": k, "count": v} for k, v in sorted(monthly_leaves.items())],
+            "salary_bands": salary_bands,
+        }
+
+    @app.get("/api/leaves/balances")
+    def get_leave_balances(user: Dict[str, Any] = Depends(require_permission("leaves:read"))):
+        allowances = {"ANNUAL": 20, "SICK": 10, "PARENTAL": 60, "UNPAID": 30}
+        leaves = repo.list_leaves(employee_id=str(user["eid"]))
+        used: Dict[str, int] = defaultdict(int)
+        for lv in leaves:
+            if lv["status"] == "APPROVED":
+                d1 = date.fromisoformat(lv["start_date"])
+                d2 = date.fromisoformat(lv["end_date"])
+                days = max(1, (d2 - d1).days + 1)
+                used[lv["type"]] += days
+        return {
+            "balances": [
+                {
+                    "type": ltype,
+                    "allowance": total,
+                    "used": used[ltype],
+                    "remaining": max(0, total - used[ltype]),
+                }
+                for ltype, total in allowances.items()
+            ]
+        }
+
+    def _csv_response(filename: str, headers: List[str], rows: List[List[Any]]) -> StreamingResponse:
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(headers)
+        writer.writerows(rows)
+        buf.seek(0)
+        return StreamingResponse(
+            iter([buf.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/api/employees/export")
+    def export_employees(user: Dict[str, Any] = Depends(require_permission("employees:read"))):
+        rows = [_redact_employee(r, user) for r in repo.list_employees()]
+        headers = ["employee_code", "full_name", "email", "department", "title", "role", "status", "location", "hire_date", "base_salary"]
+        data_rows = [[r.get(h, "") for h in headers] for r in rows]
+        return _csv_response("meridian-employees.csv", headers, data_rows)
+
+    @app.get("/api/leaves/export")
+    def export_leaves(user: Dict[str, Any] = Depends(require_permission("leaves:read"))):
+        rows = repo.list_leaves() if user["role"] != "EMPLOYEE" else repo.list_leaves(employee_id=str(user["eid"]))
+        headers = ["id", "employee_name", "department", "type", "start_date", "end_date", "status", "reason", "reviewer_note"]
+        data_rows = [[r.get(h, "") for h in headers] for r in rows]
+        return _csv_response("meridian-leaves.csv", headers, data_rows)
+
+    @app.get("/api/audit-logs/export")
+    def export_audit_logs(user: Dict[str, Any] = Depends(require_permission("audit:read"))):
+        rows = repo.list_audit_logs(limit=200)
+        headers = ["created_at", "actor_email", "action", "target_type", "target_id", "details", "ip_address"]
+        data_rows = [[r.get(h, "") for h in headers] for r in rows]
+        return _csv_response("meridian-audit-logs.csv", headers, data_rows)
+
+    @app.post("/api/employees/import")
+    async def import_employees(
+        request: Request,
+        file: UploadFile = File(...),
+        user: Dict[str, Any] = Depends(require_permission("employees:write")),
+    ):
+        raw = await file.read()
+        if len(raw) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="CSV file too large (max 2MB)")
+        text = raw.decode("utf-8-sig", errors="replace")
+        reader = csv.DictReader(io.StringIO(text))
+        imported = 0
+        errors: List[str] = []
+        for idx, row in enumerate(reader, start=2):
+            try:
+                payload = EmployeeCreate(
+                    employee_code=row.get("employee_code") or None,
+                    full_name=row["full_name"],
+                    email=row["email"],
+                    department=row["department"],  # type: ignore[arg-type]
+                    title=row["title"],
+                    role=(row.get("role") or "EMPLOYEE"),  # type: ignore[arg-type]
+                    status=(row.get("status") or "ACTIVE"),  # type: ignore[arg-type]
+                    location=row["location"],
+                    hire_date=row["hire_date"],
+                    base_salary=int(row["base_salary"]),
+                )
+                repo.create_employee(payload.model_dump())
+                imported += 1
+            except Exception as exc:
+                errors.append(f"Row {idx}: {exc}")
+
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "EMPLOYEE_BULK_IMPORT", "employee", "csv", f"Imported {imported}, errors {len(errors)}", ip)
+        return {"imported": imported, "errors": errors[:20]}
 
     if PUBLIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(PUBLIC_DIR)), name="static")

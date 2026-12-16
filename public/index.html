@@ -86,6 +86,15 @@
         <button type="button" class="nav-item" data-view="leaves">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 0-12.8 0"/><path d="M12 12v8a2 2 0 0 0 4 0"/></svg>
           <span>Leave</span>
+          <span id="pending-badge" class="badge" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="analytics">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>Analytics</span>
+        </button>
+        <button type="button" class="nav-item" data-view="orgchart">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="17" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M12 7v5M6 17v-5h12v5"/></svg>
+          <span>Org Chart</span>
         </button>
         <button type="button" class="nav-item" data-view="hiring">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
@@ -437,6 +446,45 @@
             </div>
           </article>
         </section>
+        <!-- Analytics View -->
+        <section id="view-analytics" class="analytics-grid" hidden>
+          <div class="panel">
+            <div class="toolbar">
+              <h2 class="panel-title">Headcount by Department</h2>
+              <div class="toolbar-actions">
+                <button id="import-csv-btn" type="button" class="btn btn-ghost" hidden>Import CSV</button>
+                <button id="print-pdf-btn" type="button" class="btn btn-ghost">Print PDF</button>
+                <button id="change-pw-btn" type="button" class="btn btn-ghost">Change Password</button>
+              </div>
+            </div>
+            <div id="chart-dept" class="chart-box"></div>
+          </div>
+          <div class="panel">
+            <div class="toolbar"><h2 class="panel-title">Status Breakdown</h2></div>
+            <div id="chart-status" class="chart-box"></div>
+          </div>
+          <div class="panel">
+            <div class="toolbar"><h2 class="panel-title">Monthly Leave Trends</h2></div>
+            <div id="chart-leaves" class="chart-box"></div>
+          </div>
+          <div class="panel" id="salary-band-panel" hidden>
+            <div class="toolbar"><h2 class="panel-title">Salary Band Summary (USD)</h2></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Department</th><th class="num">Count</th><th class="num">Min</th><th class="num">Avg</th><th class="num">Max</th></tr>
+                </thead>
+                <tbody id="salary-band-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Org Chart View -->
+        <section id="view-orgchart" class="panel" hidden>
+          <div class="toolbar"><h2 class="panel-title">Organization Hierarchy</h2></div>
+          <div id="org-tree" class="org-tree"></div>
+        </section>
       </main>
     </div>
   </div>
@@ -556,6 +604,53 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+  <!-- Change Password Modal -->
+  <dialog id="pw-modal" class="modal">
+    <form id="pw-form" class="modal-card" method="dialog">
+      <div class="modal-header">
+        <h3>Change Password</h3>
+        <button type="button" class="btn btn-ghost" id="close-pw-modal">&times;</button>
+      </div>
+      <div class="stack">
+        <div class="field">
+          <label for="pw-current">Current Password</label>
+          <input id="pw-current" type="password" required minlength="8" />
+        </div>
+        <div class="field">
+          <label for="pw-new">New Password</label>
+          <input id="pw-new" type="password" required minlength="8" />
+        </div>
+      </div>
+      <p id="pw-form-error" class="error-text" hidden></p>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" id="cancel-pw-modal" class="btn btn-ghost">Cancel</button>
+        <button type="submit" class="btn btn-primary">Update Password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Bulk CSV Import Modal -->
+  <dialog id="import-modal" class="modal">
+    <form id="import-form" class="modal-card" method="dialog">
+      <div class="modal-header">
+        <h3>Bulk CSV Import</h3>
+        <button type="button" class="btn btn-ghost" id="close-import-modal">&times;</button>
+      </div>
+      <div class="stack">
+        <p class="small muted">Columns: <code>full_name,email,department,title,role,status,location,hire_date,base_salary</code></p>
+        <input id="import-file" type="file" accept=".csv,text/csv" required />
+      </div>
+      <p id="import-result" class="small" hidden></p>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" id="cancel-import-modal" class="btn btn-ghost">Close</button>
+        <button type="submit" class="btn btn-primary">Upload &amp; Import</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/static/app.js"></script>
+  <script src="/static/features.js"></script>
 </body>
 </html>

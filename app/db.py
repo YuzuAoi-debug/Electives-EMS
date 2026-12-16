@@ -115,6 +115,14 @@ class EMSRepository:
             ).fetchone()
             return dict(row) if row else None
 
+    def update_user_password(self, user_id: str, new_password_hash: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (new_password_hash, user_id),
+            )
+            return cur.rowcount > 0
+
     def list_employees(
         self,
         search: Optional[str] = None,
