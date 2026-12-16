@@ -3,18 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meridian EMS — Employee Management System</title>
+  <title>Pebble People — Workforce &amp; EMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <!-- Login Gate -->
   <div id="login-screen" class="login-screen">
-    <div class="login-card">
+    <div class="login-card animate-pop">
       <div class="brand-row">
-        <span class="brand-mark">M</span>
+        <div class="pebble-logo" aria-hidden="true">
+          <span class="pebble-dot p1"></span>
+          <span class="pebble-dot p2"></span>
+          <span class="pebble-dot p3"></span>
+        </div>
         <div>
-          <h1 class="brand-title">MERIDIAN // EMS</h1>
-          <p class="brand-sub">ISO/IEC 25010 Compliant Workforce Ledger</p>
+          <h1 class="brand-title">Pebble People</h1>
+          <p class="brand-sub">Modern Workforce &amp; People Operations</p>
         </div>
       </div>
 
@@ -45,145 +52,390 @@
 
   <!-- App Shell -->
   <div id="app-shell" class="app-shell" hidden>
-    <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand-mark">M</span>
-        <span class="topbar-title">MERIDIAN // EMS</span>
-        <span class="iso-tag">ISO 25010</span>
-      </div>
-      <div class="topbar-right">
-        <span id="current-user-email" class="mono muted"></span>
-        <span id="current-user-role" class="pill pill-role"></span>
-        <button id="logout-btn" type="button" class="btn btn-ghost">Sign Out</button>
-      </div>
-    </header>
-
-    <div class="workspace">
-      <aside class="sidebar">
-        <nav class="nav-list" aria-label="Primary">
-          <button type="button" class="nav-item active" data-view="directory">Directory</button>
-          <button type="button" class="nav-item" data-view="leaves">Leave Requests</button>
-          <button type="button" class="nav-item" data-view="audit" id="nav-audit" hidden>Audit Log</button>
-        </nav>
-        <div class="sidebar-footer">
-          <p class="meta-label">STORAGE ADAPTER</p>
-          <p class="mono small">SQLite (Local) &rarr; Supabase Ready</p>
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="pebble-logo" aria-hidden="true">
+          <span class="pebble-dot p1"></span>
+          <span class="pebble-dot p2"></span>
+          <span class="pebble-dot p3"></span>
         </div>
-      </aside>
+        <div class="brand-text">
+          <span class="brand-name">Pebble</span>
+          <span class="brand-name">People</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Primary">
+        <button type="button" class="nav-item active" data-view="overview">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Overview</span>
+        </button>
+        <button type="button" class="nav-item" data-view="directory">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>People</span>
+        </button>
+        <button type="button" class="nav-item" data-view="attendance">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M9 16l2 2 4-4"/></svg>
+          <span>Attendance</span>
+        </button>
+        <button type="button" class="nav-item" data-view="payroll">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+          <span>Payroll</span>
+        </button>
+        <button type="button" class="nav-item" data-view="leaves">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 0-12.8 0"/><path d="M12 12v8a2 2 0 0 0 4 0"/></svg>
+          <span>Leave</span>
+        </button>
+        <button type="button" class="nav-item" data-view="hiring">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+          <span>Hiring</span>
+        </button>
+        <button type="button" class="nav-item" data-view="audit" id="nav-audit" hidden>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Audit Log</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="storage-badge">ISO 25010 &middot; Local Ready</span>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="workspace-col">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="global-search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="global-search" type="search" placeholder="Search people, roles or anything..." aria-label="Global search" />
+        </div>
+
+        <div class="topbar-right">
+          <div class="notif-wrap">
+            <button id="notif-btn" type="button" class="icon-btn" aria-label="Notifications">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span id="notif-dot" class="notif-dot"></span>
+            </button>
+            <div id="notif-popover" class="popover" hidden>
+              <div class="popover-header">Notifications</div>
+              <div id="notif-list" class="popover-body"></div>
+            </div>
+          </div>
+
+          <div class="user-menu-wrap">
+            <button id="user-menu-btn" type="button" class="user-chip">
+              <span id="user-avatar" class="avatar-circle">EV</span>
+              <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div id="user-popover" class="popover user-popover" hidden>
+              <div class="user-popover-info">
+                <div id="current-user-email" class="user-email"></div>
+                <span id="current-user-role" class="pill pill-role"></span>
+              </div>
+              <button id="logout-btn" type="button" class="popover-action danger">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
 
       <main class="main-content">
-        <!-- KPI Strip -->
-        <section class="kpi-strip" aria-label="Workforce Summary">
-          <div class="kpi-cell">
-            <span class="kpi-label">TOTAL HEADCOUNT</span>
-            <span id="kpi-total" class="kpi-value mono">0</span>
+        <!-- OVERVIEW VIEW -->
+        <section id="view-overview" class="view-section">
+          <h1 class="page-title">People Overview</h1>
+
+          <!-- Top Grid: Payroll + Attendance -->
+          <div class="overview-top-grid">
+            <!-- Payroll Card -->
+            <article class="card payroll-card stagger-1">
+              <div class="payroll-bg-shapes" aria-hidden="true">
+                <span class="shape-amber"></span>
+                <span class="shape-peach"></span>
+              </div>
+              <div class="card-header-row">
+                <div class="card-title-icon">
+                  <span class="icon-badge mint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+                  </span>
+                  <h2 class="card-title">Payroll run - <span id="payroll-month-label">November 2026</span></h2>
+                </div>
+              </div>
+
+              <div class="payroll-amount" id="payroll-total-amount">$612,480</div>
+              <p class="payroll-sub">Total payroll for <span id="payroll-sub-month">November 2026</span></p>
+
+              <div class="payroll-emp-pill">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span id="payroll-emp-count">0 employees</span>
+              </div>
+
+              <div class="stepper" id="payroll-stepper">
+                <div class="step done" data-step="0">
+                  <span class="step-node">&#10003;</span>
+                  <span class="step-label">Review</span>
+                </div>
+                <div class="step-line active"></div>
+                <div class="step active" data-step="1">
+                  <span class="step-node"><span class="inner-dot"></span></span>
+                  <span class="step-label">Approve</span>
+                </div>
+                <div class="step-line"></div>
+                <div class="step" data-step="2">
+                  <span class="step-node"></span>
+                  <span class="step-label">Pay</span>
+                </div>
+              </div>
+
+              <button id="run-payroll-btn" type="button" class="btn btn-primary btn-full btn-lg">
+                <span>Run payroll</span>
+                <span aria-hidden="true">&rarr;</span>
+              </button>
+            </article>
+
+            <!-- Attendance Heatmap Card -->
+            <article class="card attendance-card stagger-2">
+              <div class="card-header-row">
+                <div class="card-title-icon">
+                  <span class="icon-badge mint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                  </span>
+                  <h2 class="card-title" id="attendance-title">November 2026<br/>Attendance</h2>
+                </div>
+              </div>
+
+              <div class="calendar-weekdays">
+                <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+              </div>
+              <div id="attendance-grid" class="calendar-grid"></div>
+
+              <div class="attendance-legend">
+                <span>Lower attendance</span>
+                <span class="legend-bar"></span>
+                <span>Higher attendance</span>
+              </div>
+
+              <div class="today-pill" id="today-pill">Today: Thu, Nov 26, 2026</div>
+            </article>
           </div>
-          <div class="kpi-cell">
-            <span class="kpi-label">ACTIVE</span>
-            <span id="kpi-active" class="kpi-value mono">0</span>
+
+          <!-- Who is out today -->
+          <article class="card out-today-card stagger-3">
+            <div class="card-header-row">
+              <h2 class="card-title">Who is out today</h2>
+              <button type="button" class="link-btn" data-goto="leaves">View all leave &rarr;</button>
+            </div>
+            <div id="out-today-list" class="out-today-strip"></div>
+          </article>
+
+          <!-- Middle Grid: Headcount + Hiring -->
+          <div class="overview-mid-grid">
+            <article class="card headcount-card stagger-4">
+              <h2 class="card-title">Headcount by department</h2>
+              <div class="headcount-total-row">
+                <span id="headcount-total" class="big-stat">0</span>
+                <span class="muted">total employees</span>
+              </div>
+              <div id="dept-bars" class="dept-bars"></div>
+            </article>
+
+            <article class="card hiring-card stagger-5">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Hiring</h2>
+                  <p class="muted small" id="hiring-subtitle">12 open roles &middot; 38 active candidates</p>
+                </div>
+                <button type="button" class="link-btn" data-goto="hiring">View all jobs &rarr;</button>
+              </div>
+              <div id="hiring-board" class="hiring-board"></div>
+            </article>
           </div>
-          <div class="kpi-cell">
-            <span class="kpi-label">ON LEAVE / PROBATION</span>
-            <span id="kpi-away" class="kpi-value mono">0</span>
-          </div>
-          <div class="kpi-cell">
-            <span class="kpi-label">PENDING LEAVES</span>
-            <span id="kpi-pending" class="kpi-value mono">0</span>
-          </div>
+
+          <!-- Bottom: Employee Directory Preview -->
+          <article class="card directory-card stagger-6">
+            <div class="directory-header">
+              <div>
+                <h2 class="card-title">Employee Directory</h2>
+                <p class="muted small" id="dir-subtitle">0 employees &middot; 0 departments</p>
+              </div>
+              <div class="toolbar-filters">
+                <div class="search-pill">
+                  <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="search-input" type="search" placeholder="Search employees..." aria-label="Search employees" />
+                </div>
+                <select id="dept-filter" aria-label="Filter by department">
+                  <option value="">All departments</option>
+                  <option value="Engineering">Engineering</option>
+                  <option value="Operations">Operations</option>
+                  <option value="Finance">Finance</option>
+                  <option value="People Ops">People Ops</option>
+                  <option value="Legal">Legal</option>
+                  <option value="Product">Product</option>
+                </select>
+                <select id="status-filter" aria-label="Filter by status">
+                  <option value="">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="ON_LEAVE">On Leave</option>
+                  <option value="PROBATION">Probation</option>
+                  <option value="TERMINATED">Terminated</option>
+                </select>
+                <button id="export-csv-btn" type="button" class="btn btn-ghost">Export CSV</button>
+                <button id="add-emp-btn" type="button" class="btn btn-primary" hidden>+ Add Employee</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th data-sort="full_name" class="sortable">Employee</th>
+                    <th>Role</th>
+                    <th data-sort="department" class="sortable">Department</th>
+                    <th>Location</th>
+                    <th data-sort="status" class="sortable">Status</th>
+                    <th class="num"></th>
+                  </tr>
+                </thead>
+                <tbody id="employee-tbody"></tbody>
+              </table>
+            </div>
+          </article>
         </section>
 
-        <!-- Directory View -->
-        <section id="view-directory" class="panel">
-          <div class="toolbar">
-            <div class="toolbar-filters">
-              <input id="search-input" type="search" placeholder="Search name, code, email, title..." aria-label="Search employees" />
-              <select id="dept-filter" aria-label="Filter by department">
-                <option value="">All Departments</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Operations">Operations</option>
-                <option value="Finance">Finance</option>
-                <option value="People Ops">People Ops</option>
-                <option value="Legal">Legal</option>
-                <option value="Product">Product</option>
-              </select>
-              <select id="status-filter" aria-label="Filter by status">
-                <option value="">All Statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="ON_LEAVE">On Leave</option>
-                <option value="PROBATION">Probation</option>
-                <option value="TERMINATED">Terminated</option>
-              </select>
+        <!-- PEOPLE / FULL DIRECTORY VIEW -->
+        <section id="view-directory" class="view-section" hidden>
+          <div class="page-header-row">
+            <div>
+              <h1 class="page-title">People Directory</h1>
+              <p class="muted" id="people-subtitle">Manage workforce records, roles, and compensation.</p>
             </div>
             <div class="toolbar-actions">
-              <button id="export-csv-btn" type="button" class="btn btn-ghost">Export CSV</button>
-              <button id="add-emp-btn" type="button" class="btn btn-primary" hidden>+ Add Employee</button>
+              <button id="people-export-btn" type="button" class="btn btn-ghost">Export CSV</button>
+              <button id="people-add-btn" type="button" class="btn btn-primary" hidden>+ Add Employee</button>
             </div>
           </div>
+          <article class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Employee</th>
+                    <th>Department</th>
+                    <th>Title</th>
+                    <th>Location</th>
+                    <th>Status</th>
+                    <th>Hire Date</th>
+                    <th class="num">Salary</th>
+                  </tr>
+                </thead>
+                <tbody id="people-full-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
 
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th data-sort="employee_code" class="sortable">Code</th>
-                  <th data-sort="full_name" class="sortable">Employee</th>
-                  <th data-sort="department" class="sortable">Department</th>
-                  <th>Title</th>
-                  <th>Location</th>
-                  <th data-sort="status" class="sortable">Status</th>
-                  <th data-sort="hire_date" class="sortable">Hire Date</th>
-                  <th class="num">Salary</th>
-                </tr>
-              </thead>
-              <tbody id="employee-tbody"></tbody>
-            </table>
+        <!-- ATTENDANCE VIEW -->
+        <section id="view-attendance" class="view-section" hidden>
+          <h1 class="page-title">Attendance &amp; Presence</h1>
+          <div class="overview-top-grid">
+            <article class="card">
+              <h2 class="card-title">Monthly Attendance Overview</h2>
+              <p class="muted small">Daily workforce check-in rate across all departments.</p>
+              <div class="attendance-stats-row">
+                <div class="mini-stat"><span class="mini-val">96.4%</span><span class="mini-lbl">Avg Attendance</span></div>
+                <div class="mini-stat"><span class="mini-val" id="att-active-count">0</span><span class="mini-lbl">Active Today</span></div>
+                <div class="mini-stat"><span class="mini-val" id="att-away-count">0</span><span class="mini-lbl">Away / Leave</span></div>
+              </div>
+            </article>
+            <article class="card">
+              <h2 class="card-title">Work Mode Distribution</h2>
+              <div class="dept-bars" style="margin-top:16px">
+                <div class="dept-bar-row"><span class="dept-name">On-site</span><div class="bar-track"><div class="bar-fill" style="width:62%"></div></div><span class="dept-count">62%</span></div>
+                <div class="dept-bar-row"><span class="dept-name">Hybrid</span><div class="bar-track"><div class="bar-fill" style="width:26%"></div></div><span class="dept-count">26%</span></div>
+                <div class="dept-bar-row"><span class="dept-name">Remote</span><div class="bar-track"><div class="bar-fill" style="width:12%"></div></div><span class="dept-count">12%</span></div>
+              </div>
+            </article>
           </div>
         </section>
 
-        <!-- Leaves View -->
-        <section id="view-leaves" class="panel" hidden>
-          <div class="toolbar">
-            <h2 class="panel-title">Leave Requests</h2>
+        <!-- PAYROLL VIEW -->
+        <section id="view-payroll" class="view-section" hidden>
+          <div class="page-header-row">
+            <div>
+              <h1 class="page-title">Payroll</h1>
+              <p class="muted">Monthly compensation summary and disbursement workflow.</p>
+            </div>
+            <button id="payroll-advance-btn" type="button" class="btn btn-primary">Advance Payroll Step &rarr;</button>
+          </div>
+          <article class="card">
+            <h2 class="card-title">Department Payroll Breakdown</h2>
+            <div id="payroll-breakdown" class="dept-bars" style="margin-top:16px"></div>
+          </article>
+        </section>
+
+        <!-- LEAVES VIEW -->
+        <section id="view-leaves" class="view-section" hidden>
+          <div class="page-header-row">
+            <div>
+              <h1 class="page-title">Leave Requests</h1>
+              <p class="muted">Track and review time-off requests across teams.</p>
+            </div>
             <button id="new-leave-btn" type="button" class="btn btn-primary">+ Request Leave</button>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Employee</th>
-                  <th>Department</th>
-                  <th>Type</th>
-                  <th>Dates</th>
-                  <th>Reason</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="leave-tbody"></tbody>
-            </table>
-          </div>
+          <article class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Department</th>
+                    <th>Type</th>
+                    <th>Dates</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="leave-tbody"></tbody>
+              </table>
+            </div>
+          </article>
         </section>
 
-        <!-- Audit View -->
-        <section id="view-audit" class="panel" hidden>
-          <div class="toolbar">
-            <h2 class="panel-title">Security &amp; Compliance Audit Log</h2>
+        <!-- HIRING VIEW -->
+        <section id="view-hiring" class="view-section" hidden>
+          <h1 class="page-title">Hiring Pipeline</h1>
+          <article class="card">
+            <div id="hiring-board-full" class="hiring-board"></div>
+          </article>
+        </section>
+
+        <!-- AUDIT VIEW -->
+        <section id="view-audit" class="view-section" hidden>
+          <div class="page-header-row">
+            <div>
+              <h1 class="page-title">Security &amp; Compliance Audit Log</h1>
+              <p class="muted">Immutable record of workforce &amp; access events.</p>
+            </div>
             <button id="refresh-audit-btn" type="button" class="btn btn-ghost">Refresh</button>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Timestamp (UTC)</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Target</th>
-                  <th>Details</th>
-                  <th>IP</th>
-                </tr>
-              </thead>
-              <tbody id="audit-tbody"></tbody>
-            </table>
-          </div>
+          <article class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Details</th>
+                    <th>IP</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </article>
         </section>
       </main>
     </div>
@@ -194,7 +446,7 @@
     <form id="emp-form" class="modal-card" method="dialog">
       <div class="modal-header">
         <h3 id="emp-modal-title">Add Employee</h3>
-        <button type="button" class="btn btn-ghost" id="close-emp-modal">&times;</button>
+        <button type="button" class="icon-btn" id="close-emp-modal">&times;</button>
       </div>
       <input type="hidden" id="emp-id" />
       <div class="form-grid">
@@ -267,7 +519,7 @@
     <form id="leave-form" class="modal-card" method="dialog">
       <div class="modal-header">
         <h3>Request Leave</h3>
-        <button type="button" class="btn btn-ghost" id="close-leave-modal">&times;</button>
+        <button type="button" class="icon-btn" id="close-leave-modal">&times;</button>
       </div>
       <div class="form-grid">
         <div class="field">
@@ -300,6 +552,9 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>
