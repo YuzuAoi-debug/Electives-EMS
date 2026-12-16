@@ -35,7 +35,11 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     supabase_url = os.environ.get("SUPABASE_URL")
     supabase_secret = os.environ.get("SUPABASE_SECRET_KEY")
     if db_path is None and supabase_url and supabase_secret:
-        repo: Any = SupabaseEMSRepository(supabase_url, supabase_secret)
+        try:
+            repo: Any = SupabaseEMSRepository(supabase_url, supabase_secret)
+        except Exception as exc:
+            print(f"[WARN] Supabase unavailable ({exc}); falling back to local SQLite.")
+            repo = EMSRepository(db_path=db_path)
     else:
         repo = EMSRepository(db_path=db_path)
     limiter = RateLimiter()
@@ -192,7 +196,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     ):
         if employee_id == user["eid"]:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete your own active account")
-        deleted = repo.delete_employee(employee_id)
+        deleted = repo.delete_employee(employee_id)     
         if not deleted:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
         ip = request.client.host if request.client else "unknown"
