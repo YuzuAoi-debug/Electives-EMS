@@ -96,6 +96,15 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="17" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M12 7v5M6 17v-5h12v5"/></svg>
           <span>Org Chart</span>
         </button>
+        <button type="button" class="nav-item" data-view="chat">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat</span>
+          <span id="chat-unread-badge" class="badge" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Settings</span>
+        </button>
         <button type="button" class="nav-item" data-view="hiring">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
           <span>Hiring</span>
@@ -485,6 +494,67 @@
           <div class="toolbar"><h2 class="panel-title">Organization Hierarchy</h2></div>
           <div id="org-tree" class="org-tree"></div>
         </section>
+
+        <!-- Chat View -->
+        <section id="view-chat" class="chat-shell panel" hidden>
+          <div class="chat-sidebar">
+            <div class="toolbar">
+              <h2 class="panel-title">Messages</h2>
+              <div class="toolbar-actions">
+                <button id="new-direct-btn" type="button" class="btn btn-sm btn-ghost">+ Direct</button>
+                <button id="new-group-btn" type="button" class="btn btn-sm btn-primary">+ Group</button>
+              </div>
+            </div>
+            <div id="chat-conv-list" class="chat-conv-list"></div>
+          </div>
+          <div class="chat-main">
+            <div class="toolbar" id="chat-header">
+              <span id="chat-active-title" class="panel-title">Select a conversation</span>
+              <button id="chat-add-member-btn" type="button" class="btn btn-sm btn-ghost" hidden>+ Add Member</button>
+            </div>
+            <div id="chat-messages" class="chat-messages">
+              <p class="muted small">Choose a conversation or start a new one.</p>
+            </div>
+            <form id="chat-send-form" class="chat-input-bar" hidden>
+              <input id="chat-message-input" type="text" maxlength="2000" placeholder="Write a message..." required />
+              <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- Settings View -->
+        <section id="view-settings" class="analytics-grid" hidden>
+          <div class="panel">
+            <div class="toolbar"><h2 class="panel-title">Profile Picture</h2></div>
+            <form id="avatar-form" class="chart-box">
+              <div style="display:flex;align-items:center;gap:14px;">
+                <img id="settings-avatar-img" class="avatar-preview" alt="Profile avatar" hidden />
+                <div id="settings-avatar-fallback" class="avatar-fallback">--</div>
+                <div class="stack" style="flex:1;">
+                  <input id="avatar-file-input" type="file" accept="image/png,image/jpeg,image/webp" required />
+                  <span class="muted small">PNG, JPEG, or WebP. Max 2MB.</span>
+                </div>
+              </div>
+              <p id="avatar-status" class="small" hidden></p>
+              <button type="submit" class="btn btn-primary">Upload Avatar</button>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="toolbar"><h2 class="panel-title">Change Password</h2></div>
+            <form id="settings-pw-form" class="chart-box">
+              <div class="field">
+                <label for="settings-pw-current">Current Password</label>
+                <input id="settings-pw-current" type="password" required minlength="8" autocomplete="current-password" />
+              </div>
+              <div class="field">
+                <label for="settings-pw-new">New Password</label>
+                <input id="settings-pw-new" type="password" required minlength="8" autocomplete="new-password" />
+              </div>
+              <p id="settings-pw-status" class="small" hidden></p>
+              <button type="submit" class="btn btn-primary">Update Password</button>
+            </form>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -650,7 +720,28 @@
     </form>
   </dialog>
 
+  <!-- Chat Picker Modal (Direct / Group / Add Member) -->
+  <dialog id="chat-picker-modal" class="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="chat-picker-title">New Chat</h3>
+        <button type="button" class="btn btn-ghost" id="close-chat-picker">&times;</button>
+      </div>
+      <div id="chat-group-name-wrap" class="field" hidden>
+        <label for="chat-group-name-input">Group Name</label>
+        <input id="chat-group-name-input" type="text" minlength="2" maxlength="80" placeholder="e.g. Engineering Sync" />
+      </div>
+      <div id="chat-picker-list" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button type="button" id="cancel-chat-picker" class="btn btn-ghost">Cancel</button>
+        <button type="button" id="confirm-chat-picker" class="btn btn-primary" hidden>Create Group</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="/static/app.js"></script>
   <script src="/static/features.js"></script>
+  <script src="/static/chat_settings.js"></script>
 </body>
 </html>

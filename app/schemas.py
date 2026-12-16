@@ -115,3 +115,48 @@ class LoginRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(min_length=8, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+
+
+class DirectChatCreate(BaseModel):
+    peer_id: str = Field(min_length=1, max_length=64)
+
+
+class GroupChatCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    member_ids: list[str] = Field(min_length=1, max_length=50)
+
+    @field_validator("name")
+    @classmethod
+    def strip_group_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Group name must be at least 2 characters")
+        return cleaned
+
+
+class GroupMemberAdd(BaseModel):
+    employee_id: str = Field(min_length=1, max_length=64)
+
+
+class MessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def strip_body(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty")
+        return cleaned
+
+
+class MessageUpdate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def strip_body(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty")
+        return cleaned

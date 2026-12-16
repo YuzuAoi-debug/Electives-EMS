@@ -307,3 +307,201 @@ class EMSRepository:
                 (min(max(limit, 1), 200),),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def update_avatar_path(self, employee_id: str, avatar_path: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE employees SET avatar_path = ?, updated_at = ? WHERE id = ?",
+                (avatar_path, _utc_now(), employee_id),
+            )
+        return self.get_employee(employee_id)
+
+    def is_conversation_member(self, conversation_id: str, employee_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM conversation_members WHERE conversation_id = ? AND employee_id = ?",
+                (conversation_id, employee_id),
+            ).fetchone()
+            return row is not None
+
+    def list_conversations(self, employee_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            convs = conn.execute(
+                """
+                SELECT c.*, cm.last_read_at
+                FROM conversations c
+                JOIN conversation_members cm ON cm.conversation_id = c.id
+                WHERE cm.employee_id = ?
+                ORDER BY c.updated_at DESC
+                """,
+                (employee_id,),
+            ).fetchall()
+            result: List[Dict[str, Any]] = []
+            for c in convs:
+                cd = dict(c)
+                cid = cd["id"]
+                members = conn.execute(
+                    """
+                    SELECT e.id, e.full_name, e.email, e.avatar_path
+                    FROM conversation_members cm
+                    JOIN employees e ON e.id = cm.employee_id
+                    WHERE cm.conversation_id = ?
+                    """,
+                    (cid,),
+                ).fetchall()
+                cd["members"] = [dict(m) for m in members]
+                last_msg = conn.execute(
+                    """
+                    SELECT m.*, e.full_name AS sender_name
+                    FROM messages m
+                    JOIN employees e ON e.id = m.sender_id
+                    WHERE m.conversation_id = ?
+                    ORDER BY m.created_at DESC
+                    LIMIT 1
+                    """,
+                    (cid,),
+                ).fetchone()
+                cd["last_message"] = dict(last_msg) if last_msg else None
+                last_read = cd.get("last_read_at") or ""
+                unread = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM messages
+                    WHERE conversation_id = ? AND sender_id != ? AND created_at > ? AND deleted_at IS NULL
+                    """,
+                    (cid, employee_id, last_read),
+                ).fetchone()[0]
+                cd["unread_count"] = unread
+                result.append(cd)
+            return result
+
+    def get_or_create_direct_chat(self, employee_id: str, peer_id: str) -> Dict[str, Any]:
+        with self._connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT c.id FROM conversations c
+                JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.employee_id = ?
+                JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.employee_id = ?
+                WHERE c.type = 'DIRECT'
+                LIMIT 1
+                """,
+                (employee_id, peer_id),
+            ).fetchone()
+            if existing:
+                cid = existing[0]
+            else:
+                now = _utc_now()
+                cid = str(uuid.uuid4())
+                conn.execute(
+                    "INSERT INTO conversations (id, type, name, created_by, created_at, updated_at) VALUES (?, 'DIRECT', NULL, ?, ?, ?)",
+                    (cid, employee_id, now, now),
+                )
+                for eid in {employee_id, peer_id}:
+                    conn.execute(
+                        "INSERT INTO conversation_members (conversation_id, employee_id, last_read_at, joined_at) VALUES (?, ?, ?, ?)",
+                        (cid, eid, now, now),
+                    )
+        return next(c for c in self.list_conversations(employee_id) if c["id"] == cid)
+
+    def create_group_chat(self, creator_id: str, name: str, member_ids: List[str]) -> Dict[str, Any]:
+        now = _utc_now()
+        cid = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO conversations (id, type, name, created_by, created_at, updated_at) VALUES (?, 'GROUP', ?, ?, ?, ?)",
+                (cid, name, creator_id, now, now),
+            )
+            for eid in set(member_ids) | {creator_id}:
+                conn.execute(
+                    "INSERT OR IGNORE INTO conversation_members (conversation_id, employee_id, last_read_at, joined_at) VALUES (?, ?, ?, ?)",
+                    (cid, eid, now, now),
+                )
+        return next(c for c in self.list_conversations(creator_id) if c["id"] == cid)
+
+    def add_group_member(self, conversation_id: str, employee_id: str) -> bool:
+        now = _utc_now()
+        with self._connect() as conn:
+            conv = conn.execute("SELECT type FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+            if not conv or conv[0] != "GROUP":
+                return False
+            conn.execute(
+                "INSERT OR IGNORE INTO conversation_members (conversation_id, employee_id, last_read_at, joined_at) VALUES (?, ?, ?, ?)",
+                (conversation_id, employee_id, now, now),
+            )
+            return True
+
+    def list_messages(self, conversation_id: str, limit: int = 30, offset: int = 0) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT m.*, e.full_name AS sender_name, e.avatar_path AS sender_avatar
+                FROM messages m
+                JOIN employees e ON e.id = m.sender_id
+                WHERE m.conversation_id = ?
+                ORDER BY m.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (conversation_id, limit, offset),
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
+    def send_message(self, conversation_id: str, sender_id: str, body: str) -> Dict[str, Any]:
+        now = _utc_now()
+        mid = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO messages (id, conversation_id, sender_id, body, created_at) VALUES (?, ?, ?, ?, ?)",
+                (mid, conversation_id, sender_id, body, now),
+            )
+            conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conversation_id))
+            conn.execute(
+                "UPDATE conversation_members SET last_read_at = ? WHERE conversation_id = ? AND employee_id = ?",
+                (now, conversation_id, sender_id),
+            )
+            row = conn.execute(
+                """
+                SELECT m.*, e.full_name AS sender_name, e.avatar_path AS sender_avatar
+                FROM messages m JOIN employees e ON e.id = m.sender_id
+                WHERE m.id = ?
+                """,
+                (mid,),
+            ).fetchone()
+            return dict(row)
+
+    def update_message(self, message_id: str, sender_id: str, body: str) -> Any:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+            if not row:
+                return None
+            if row["sender_id"] != sender_id:
+                return "FORBIDDEN"
+            now = _utc_now()
+            conn.execute(
+                "UPDATE messages SET body = ?, edited_at = ? WHERE id = ?",
+                (body, now, message_id),
+            )
+            updated = conn.execute(
+                "SELECT m.*, e.full_name AS sender_name FROM messages m JOIN employees e ON e.id = m.sender_id WHERE m.id = ?",
+                (message_id,),
+            ).fetchone()
+            return dict(updated)
+
+    def delete_message(self, message_id: str, sender_id: str) -> Any:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+            if not row:
+                return None
+            if row["sender_id"] != sender_id:
+                return "FORBIDDEN"
+            now = _utc_now()
+            conn.execute(
+                "UPDATE messages SET body = '[deleted]', deleted_at = ? WHERE id = ?",
+                (now, message_id),
+            )
+            return True
+
+    def mark_conversation_read(self, conversation_id: str, employee_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE conversation_members SET last_read_at = ? WHERE conversation_id = ? AND employee_id = ?",
+                (_utc_now(), conversation_id, employee_id),
+            )

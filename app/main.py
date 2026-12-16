@@ -18,7 +18,19 @@ from fastapi.staticfiles import StaticFiles
 from postgrest.exceptions import APIError
 
 from app.db import EMSRepository
-from app.schemas import EmployeeCreate, EmployeeUpdate, LeaveCreate, LeaveReview, LoginRequest, PasswordChangeRequest
+from app.schemas import (
+    DirectChatCreate,
+    EmployeeCreate,
+    EmployeeUpdate,
+    GroupChatCreate,
+    GroupMemberAdd,
+    LeaveCreate,
+    LeaveReview,
+    LoginRequest,
+    MessageCreate,
+    MessageUpdate,
+    PasswordChangeRequest,
+)
 from app.supabase_repo import SupabaseEMSRepository
 from app.security import (
     SECURITY_HEADERS,
@@ -441,6 +453,124 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         ip = request.client.host if request.client else "unknown"
         repo.log_audit(str(user["uid"]), str(user["email"]), "EMPLOYEE_BULK_IMPORT", "employee", "csv", f"Imported {imported}, errors {len(errors)}", ip)
         return {"imported": imported, "errors": errors[:20]}
+
+    # --- Profile Avatar ---
+    ALLOWED_AVATAR_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+    AVATAR_DIR = Path(__file__).resolve().parent.parent / "data" / "avatars"
+
+    @app.post("/api/profile/avatar")
+    async def upload_avatar(
+        request: Request,
+        file: UploadFile = File(...),
+        user: Dict[str, Any] = Depends(get_current_user),
+    ):
+        ext = ALLOWED_AVATAR_TYPES.get(file.content_type or "")
+        if not ext:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only PNG, JPEG, or WebP images are allowed")
+        data = await file.read()
+        if not data or len(data) > 2 * 1024 * 1024:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Avatar must be between 1 byte and 2MB")
+
+        eid = str(user["eid"])
+        storage_path = f"{eid}.{ext}"
+        if hasattr(repo, "upload_avatar_bytes"):
+            repo.upload_avatar_bytes(storage_path, data, file.content_type or "image/png")
+        else:
+            AVATAR_DIR.mkdir(parents=True, exist_ok=True)
+            (AVATAR_DIR / storage_path).write_bytes(data)
+
+        emp = repo.update_avatar_path(eid, storage_path)
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "AVATAR_UPDATE", "employee", eid, f"Uploaded {storage_path}", ip)
+        return {"avatar_path": storage_path, "employee": emp}
+
+    @app.get("/api/employees/{employee_id}/avatar")
+    def get_avatar(employee_id: str, user: Dict[str, Any] = Depends(get_current_user)):
+        emp = repo.get_employee(employee_id)
+        if not emp or not emp.get("avatar_path"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+        path_str = str(emp["avatar_path"])
+        ext = path_str.rsplit(".", 1)[-1].lower()
+        media = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}.get(ext, "application/octet-stream")
+        if hasattr(repo, "download_avatar_bytes"):
+            raw = repo.download_avatar_bytes(path_str)
+            if not raw:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar file missing")
+            return Response(content=raw, media_type=media)
+        file_path = AVATAR_DIR / Path(path_str).name
+        if not file_path.exists():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar file missing")
+        return FileResponse(str(file_path), media_type=media)
+
+    # --- Employee Chat ---
+    def _require_member(cid: str, eid: str) -> None:
+        if not repo.is_conversation_member(cid, eid):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this conversation")
+
+    @app.get("/api/chat/conversations")
+    def list_conversations(user: Dict[str, Any] = Depends(get_current_user)):
+        return {"items": repo.list_conversations(str(user["eid"]))}
+
+    @app.post("/api/chat/conversations/direct", status_code=status.HTTP_201_CREATED)
+    def start_direct_chat(body: DirectChatCreate, user: Dict[str, Any] = Depends(get_current_user)):
+        if not repo.get_employee(body.peer_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Peer employee not found")
+        conv = repo.get_or_create_direct_chat(str(user["eid"]), body.peer_id)
+        return {"item": conv}
+
+    @app.post("/api/chat/conversations/group", status_code=status.HTTP_201_CREATED)
+    def create_group_chat(body: GroupChatCreate, user: Dict[str, Any] = Depends(get_current_user)):
+        conv = repo.create_group_chat(str(user["eid"]), body.name, body.member_ids)
+        return {"item": conv}
+
+    @app.post("/api/chat/conversations/{cid}/members")
+    def add_group_member(cid: str, body: GroupMemberAdd, user: Dict[str, Any] = Depends(get_current_user)):
+        _require_member(cid, str(user["eid"]))
+        if not repo.get_employee(body.employee_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+        if not repo.add_group_member(cid, body.employee_id):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot add member to this conversation")
+        return {"ok": True}
+
+    @app.get("/api/chat/conversations/{cid}/messages")
+    def list_chat_messages(
+        cid: str,
+        limit: int = Query(default=30, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+        user: Dict[str, Any] = Depends(get_current_user),
+    ):
+        _require_member(cid, str(user["eid"]))
+        return {"items": repo.list_messages(cid, limit=limit, offset=offset)}
+
+    @app.post("/api/chat/conversations/{cid}/messages", status_code=status.HTTP_201_CREATED)
+    def send_chat_message(cid: str, body: MessageCreate, user: Dict[str, Any] = Depends(get_current_user)):
+        _require_member(cid, str(user["eid"]))
+        msg = repo.send_message(cid, str(user["eid"]), body.body)
+        return {"item": msg}
+
+    @app.post("/api/chat/conversations/{cid}/read")
+    def mark_chat_read(cid: str, user: Dict[str, Any] = Depends(get_current_user)):
+        _require_member(cid, str(user["eid"]))
+        repo.mark_conversation_read(cid, str(user["eid"]))
+        return {"ok": True}
+
+    @app.patch("/api/chat/messages/{mid}")
+    def edit_chat_message(mid: str, body: MessageUpdate, user: Dict[str, Any] = Depends(get_current_user)):
+        res = repo.update_message(mid, str(user["eid"]), body.body)
+        if res is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+        if res == "FORBIDDEN":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only edit your own messages")
+        return {"item": res}
+
+    @app.delete("/api/chat/messages/{mid}")
+    def delete_chat_message(mid: str, user: Dict[str, Any] = Depends(get_current_user)):
+        res = repo.delete_message(mid, str(user["eid"]))
+        if res is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
+        if res == "FORBIDDEN":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own messages")
+        return {"ok": True}
 
     if PUBLIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(PUBLIC_DIR)), name="static")

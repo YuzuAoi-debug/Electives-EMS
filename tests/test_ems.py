@@ -244,3 +244,64 @@ def test_leave_validation_overlap_rereview_and_year_balance(client: TestClient, 
     bal_2025 = client.get("/api/leaves/balances", params={"year": 2025}).json()
     annual_2025 = next(b for b in bal_2025["balances"] if b["type"] == "ANNUAL")
     assert annual_2025["used"] == 0
+
+
+def test_chat_membership_spoofing_validation_and_pagination(client: TestClient):
+    _login(client, "jonas.lindqvist@meridian.corp")
+
+    # Start direct chat with Priya
+    dc = client.post("/api/chat/conversations/direct", json={"peer_id": "emp-003"})
+    assert dc.status_code == 201
+    cid = dc.json()["item"]["id"]
+
+    # Empty/whitespace message rejected (422)
+    assert client.post(f"/api/chat/conversations/{cid}/messages", json={"body": "   "}).status_code == 422
+
+    # Send 3 messages (sender_id derived from session, even if extra field sent)
+    m1 = client.post(f"/api/chat/conversations/{cid}/messages", json={"body": "Msg 1", "sender_id": "emp-001"})
+    assert m1.status_code == 201
+    assert m1.json()["item"]["sender_id"] == "emp-004"
+    mid = m1.json()["item"]["id"]
+
+    client.post(f"/api/chat/conversations/{cid}/messages", json={"body": "Msg 2"})
+    client.post(f"/api/chat/conversations/{cid}/messages", json={"body": "Msg 3"})
+
+    # Pagination
+    page1 = client.get(f"/api/chat/conversations/{cid}/messages", params={"limit": 2, "offset": 0}).json()["items"]
+    assert len(page1) == 2
+
+    # Non-member (Elena) denied (403)
+    _login(client, "elena.vance@meridian.corp")
+    assert client.get(f"/api/chat/conversations/{cid}/messages").status_code == 403
+    assert client.post(f"/api/chat/conversations/{cid}/messages", json={"body": "Sneaky"}).status_code == 403
+
+    # Priya (member) can read, but cannot edit/delete Jonas's message (403)
+    _login(client, "priya.nair@meridian.corp")
+    assert client.get(f"/api/chat/conversations/{cid}/messages").status_code == 200
+    assert client.patch(f"/api/chat/messages/{mid}", json={"body": "Hacked"}).status_code == 403
+    assert client.delete(f"/api/chat/messages/{mid}").status_code == 403
+
+
+def test_avatar_upload_validation_and_ownership(client: TestClient):
+    _login(client, "jonas.lindqvist@meridian.corp")
+
+    # Invalid MIME type rejected
+    bad = client.post(
+        "/api/profile/avatar",
+        files={"file": ("evil.txt", b"not an image", "text/plain")},
+    )
+    assert bad.status_code == 400
+
+    # Valid PNG accepted for own employee_id
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    ok = client.post(
+        "/api/profile/avatar",
+        files={"file": ("avatar.png", png_bytes, "image/png")},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["employee"]["id"] == "emp-004"
+
+    # Authenticated fetch works
+    img = client.get("/api/employees/emp-004/avatar")
+    assert img.status_code == 200
+    assert img.content == png_bytes

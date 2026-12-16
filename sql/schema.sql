@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS employees (
     hire_date TEXT NOT NULL,
     base_salary INTEGER NOT NULL CHECK (base_salary BETWEEN 20000 AND 1000000),
     manager_id TEXT REFERENCES employees(id) ON DELETE SET NULL,
+    avatar_path TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -59,6 +60,36 @@ CREATE INDEX IF NOT EXISTS idx_employees_status ON employees(status);
 CREATE INDEX IF NOT EXISTS idx_leave_employee ON leave_requests(employee_id);
 CREATE INDEX IF NOT EXISTS idx_leave_status ON leave_requests(status);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL CHECK (type IN ('DIRECT', 'GROUP')),
+    name TEXT,
+    created_by TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversation_members (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    last_read_at TEXT,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    sender_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+    edited_at TEXT,
+    deleted_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_conv_created ON messages(conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conv_members_emp ON conversation_members(employee_id);
 
 -- Supabase service_role permissions (uncomment and run in Supabase SQL Editor):
 -- GRANT ALL ON TABLE public.employees, public.users, public.leave_requests, public.audit_logs TO service_role;

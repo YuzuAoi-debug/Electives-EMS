@@ -235,3 +235,198 @@ class SupabaseEMSRepository:
             .execute()
         )
         return res.data or []
+
+    def update_avatar_path(self, employee_id: str, avatar_path: str) -> Optional[Dict[str, Any]]:
+        res = (
+            self.client.table("employees")
+            .update({"avatar_path": avatar_path, "updated_at": _utc_now()})
+            .eq("id", employee_id)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+
+    def upload_avatar_bytes(self, storage_path: str, data: bytes, content_type: str) -> None:
+        self.client.storage.from_("avatars").upload(
+            storage_path,
+            data,
+            file_options={"content-type": content_type, "upsert": "true"},
+        )
+
+    def download_avatar_bytes(self, storage_path: str) -> Optional[bytes]:
+        try:
+            return self.client.storage.from_("avatars").download(storage_path)
+        except Exception:
+            return None
+
+    def is_conversation_member(self, conversation_id: str, employee_id: str) -> bool:
+        res = (
+            self.client.table("conversation_members")
+            .select("conversation_id")
+            .eq("conversation_id", conversation_id)
+            .eq("employee_id", employee_id)
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data)
+
+    def list_conversations(self, employee_id: str) -> List[Dict[str, Any]]:
+        mem_res = (
+            self.client.table("conversation_members")
+            .select("conversation_id,last_read_at")
+            .eq("employee_id", employee_id)
+            .execute()
+        )
+        if not mem_res.data:
+            return []
+        read_map = {r["conversation_id"]: r.get("last_read_at") or "" for r in mem_res.data}
+        cids = list(read_map.keys())
+        convs = (
+            self.client.table("conversations")
+            .select("*")
+            .in_("id", cids)
+            .order("updated_at", desc=True)
+            .execute()
+        ).data or []
+
+        emps = {
+            e["id"]: e
+            for e in (self.client.table("employees").select("id,full_name,email,avatar_path").execute().data or [])
+        }
+        all_members = (
+            self.client.table("conversation_members")
+            .select("conversation_id,employee_id")
+            .in_("conversation_id", cids)
+            .execute()
+        ).data or []
+
+        result: List[Dict[str, Any]] = []
+        for c in convs:
+            cid = c["id"]
+            c["last_read_at"] = read_map.get(cid)
+            c["members"] = [emps[m["employee_id"]] for m in all_members if m["conversation_id"] == cid and m["employee_id"] in emps]
+            last_msgs = (
+                self.client.table("messages")
+                .select("*")
+                .eq("conversation_id", cid)
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            ).data or []
+            if last_msgs:
+                lm = last_msgs[0]
+                lm["sender_name"] = emps.get(lm["sender_id"], {}).get("full_name", lm["sender_id"])
+                c["last_message"] = lm
+            else:
+                c["last_message"] = None
+
+            unread_res = (
+                self.client.table("messages")
+                .select("id", count="exact")
+                .eq("conversation_id", cid)
+                .neq("sender_id", employee_id)
+                .gt("created_at", read_map.get(cid) or "")
+                .is_("deleted_at", "null")
+                .execute()
+            )
+            c["unread_count"] = unread_res.count or 0
+            result.append(c)
+        return result
+
+    def get_or_create_direct_chat(self, employee_id: str, peer_id: str) -> Dict[str, Any]:
+        for conv in self.list_conversations(employee_id):
+            if conv["type"] == "DIRECT":
+                m_ids = {m["id"] for m in conv["members"]}
+                if peer_id in m_ids and len(m_ids) <= 2:
+                    return conv
+        now = _utc_now()
+        cid = str(uuid.uuid4())
+        self.client.table("conversations").insert({
+            "id": cid, "type": "DIRECT",
+            "created_by": employee_id, "created_at": now, "updated_at": now,
+        }).execute()
+        self.client.table("conversation_members").insert([
+            {"conversation_id": cid, "employee_id": eid, "last_read_at": now, "joined_at": now}
+            for eid in {employee_id, peer_id}
+        ]).execute()
+        return next(c for c in self.list_conversations(employee_id) if c["id"] == cid)
+
+    def create_group_chat(self, creator_id: str, name: str, member_ids: List[str]) -> Dict[str, Any]:
+        now = _utc_now()
+        cid = str(uuid.uuid4())
+        self.client.table("conversations").insert({
+            "id": cid, "type": "GROUP", "name": name,
+            "created_by": creator_id, "created_at": now, "updated_at": now,
+        }).execute()
+        self.client.table("conversation_members").insert([
+            {"conversation_id": cid, "employee_id": eid, "last_read_at": now, "joined_at": now}
+            for eid in set(member_ids) | {creator_id}
+        ]).execute()
+        return next(c for c in self.list_conversations(creator_id) if c["id"] == cid)
+
+    def add_group_member(self, conversation_id: str, employee_id: str) -> bool:
+        conv = self.client.table("conversations").select("type").eq("id", conversation_id).limit(1).execute()
+        if not conv.data or conv.data[0]["type"] != "GROUP":
+            return False
+        self.client.table("conversation_members").upsert({
+            "conversation_id": conversation_id, "employee_id": employee_id,
+            "last_read_at": _utc_now(), "joined_at": _utc_now(),
+        }).execute()
+        return True
+
+    def list_messages(self, conversation_id: str, limit: int = 30, offset: int = 0) -> List[Dict[str, Any]]:
+        rows = (
+            self.client.table("messages")
+            .select("*")
+            .eq("conversation_id", conversation_id)
+            .order("created_at", desc=True)
+            .range(offset, offset + limit - 1)
+            .execute()
+        ).data or []
+        emps = {
+            e["id"]: e
+            for e in (self.client.table("employees").select("id,full_name,avatar_path").execute().data or [])
+        }
+        for r in rows:
+            emp = emps.get(r["sender_id"], {})
+            r["sender_name"] = emp.get("full_name", r["sender_id"])
+            r["sender_avatar"] = emp.get("avatar_path")
+        return list(reversed(rows))
+
+    def send_message(self, conversation_id: str, sender_id: str, body: str) -> Dict[str, Any]:
+        now = _utc_now()
+        mid = str(uuid.uuid4())
+        res = self.client.table("messages").insert({
+            "id": mid, "conversation_id": conversation_id,
+            "sender_id": sender_id, "body": body, "created_at": now,
+        }).execute()
+        self.client.table("conversations").update({"updated_at": now}).eq("id", conversation_id).execute()
+        self.client.table("conversation_members").update({"last_read_at": now}).eq("conversation_id", conversation_id).eq("employee_id", sender_id).execute()
+        msg = res.data[0]
+        emp = self.get_employee(sender_id) or {}
+        msg["sender_name"] = emp.get("full_name", sender_id)
+        msg["sender_avatar"] = emp.get("avatar_path")
+        return msg
+
+    def update_message(self, message_id: str, sender_id: str, body: str) -> Any:
+        existing = self.client.table("messages").select("*").eq("id", message_id).limit(1).execute()
+        if not existing.data:
+            return None
+        if existing.data[0]["sender_id"] != sender_id:
+            return "FORBIDDEN"
+        res = self.client.table("messages").update({"body": body, "edited_at": _utc_now()}).eq("id", message_id).execute()
+        msg = res.data[0]
+        emp = self.get_employee(sender_id) or {}
+        msg["sender_name"] = emp.get("full_name", sender_id)
+        return msg
+
+    def delete_message(self, message_id: str, sender_id: str) -> Any:
+        existing = self.client.table("messages").select("*").eq("id", message_id).limit(1).execute()
+        if not existing.data:
+            return None
+        if existing.data[0]["sender_id"] != sender_id:
+            return "FORBIDDEN"
+        self.client.table("messages").update({"body": "[deleted]", "deleted_at": _utc_now()}).eq("id", message_id).execute()
+        return True
+
+    def mark_conversation_read(self, conversation_id: str, employee_id: str) -> None:
+        self.client.table("conversation_members").update({"last_read_at": _utc_now()}).eq("conversation_id", conversation_id).eq("employee_id", employee_id).execute()
