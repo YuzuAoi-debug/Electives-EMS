@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -88,6 +89,10 @@ class LeaveCreate(BaseModel):
     def validate_date(cls, v: str) -> str:
         if not DATE_RE.match(v):
             raise ValueError("Date must be YYYY-MM-DD")
+        try:
+            date.fromisoformat(v)
+        except ValueError as exc:
+            raise ValueError("Invalid calendar date") from exc
         return v
 
     @model_validator(mode="after")

@@ -182,3 +182,65 @@ def test_bulk_csv_import(client: TestClient):
     )
     assert res.status_code == 200
     assert res.json()["imported"] == 1
+
+
+def test_leave_validation_overlap_rereview_and_year_balance(client: TestClient, monkeypatch):
+    _login(client, "jonas.lindqvist@meridian.corp")
+
+    # Invalid calendar date rejected (422)
+    bad_date = client.post(
+        "/api/leaves",
+        json={
+            "employee_id": "emp-004",
+            "type": "ANNUAL",
+            "start_date": "2026-02-30",
+            "end_date": "2026-03-01",
+            "reason": "Invalid date test",
+        },
+    )
+    assert bad_date.status_code == 422
+
+    # Valid leave request
+    lv = client.post(
+        "/api/leaves",
+        json={
+            "employee_id": "emp-004",
+            "type": "ANNUAL",
+            "start_date": "2026-05-10",
+            "end_date": "2026-05-12",
+            "reason": "Spring break",
+        },
+    )
+    assert lv.status_code == 201
+    leave_id = lv.json()["item"]["id"]
+
+    # Overlapping leave rejected (409)
+    overlap = client.post(
+        "/api/leaves",
+        json={
+            "employee_id": "emp-004",
+            "type": "SICK",
+            "start_date": "2026-05-11",
+            "end_date": "2026-05-13",
+            "reason": "Overlapping request",
+        },
+    )
+    assert overlap.status_code == 409
+
+    # Approve once, then re-review rejected (409)
+    _login(client, "priya.nair@meridian.corp")
+    assert client.patch(f"/api/leaves/{leave_id}/review", json={"status": "APPROVED"}).status_code == 200
+    assert client.patch(f"/api/leaves/{leave_id}/review", json={"status": "REJECTED"}).status_code == 409
+
+    # Year-scoped balance & configurable quota
+    _login(client, "jonas.lindqvist@meridian.corp")
+    monkeypatch.setenv("LEAVE_QUOTAS_JSON", '{"ANNUAL": 25}')
+    bal_2026 = client.get("/api/leaves/balances", params={"year": 2026}).json()
+    annual_2026 = next(b for b in bal_2026["balances"] if b["type"] == "ANNUAL")
+    assert annual_2026["allowance"] == 25
+    assert annual_2026["used"] == 3
+    assert annual_2026["remaining"] == 22
+
+    bal_2025 = client.get("/api/leaves/balances", params={"year": 2025}).json()
+    annual_2025 = next(b for b in bal_2025["balances"] if b["type"] == "ANNUAL")
+    assert annual_2025["used"] == 0

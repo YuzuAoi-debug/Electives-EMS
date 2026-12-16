@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import sqlite3
 import sys
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -258,6 +259,14 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Employees can only submit leave for themselves")
         if not repo.get_employee(body.employee_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Employee not found")
+        existing = repo.list_leaves(employee_id=body.employee_id)
+        for lv in existing:
+            if lv["status"] in ("PENDING", "APPROVED"):
+                if not (body.end_date < lv["start_date"] or body.start_date > lv["end_date"]):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Leave dates overlap with an existing pending or approved request",
+                    )
         leave = repo.create_leave(body.model_dump())
         ip = request.client.host if request.client else "unknown"
         repo.log_audit(str(user["uid"]), str(user["email"]), "LEAVE_CREATE", "leave_request", leave["id"], f"{body.type} {body.start_date}..{body.end_date}", ip)
@@ -270,9 +279,12 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         request: Request,
         user: Dict[str, Any] = Depends(require_permission("leaves:review")),
     ):
-        leave = repo.review_leave(leave_id, body.status, str(user["eid"]), body.reviewer_note)
-        if not leave:
+        existing = next((lv for lv in repo.list_leaves() if lv["id"] == leave_id), None)
+        if not existing:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave request not found")
+        if existing["status"] != "PENDING":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Leave request already {existing['status']}")
+        leave = repo.review_leave(leave_id, body.status, str(user["eid"]), body.reviewer_note)
         ip = request.client.host if request.client else "unknown"
         repo.log_audit(str(user["uid"]), str(user["email"]), "LEAVE_REVIEW", "leave_request", leave_id, f"Marked {body.status}", ip)
         return {"item": leave}
@@ -322,17 +334,34 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         }
 
     @app.get("/api/leaves/balances")
-    def get_leave_balances(user: Dict[str, Any] = Depends(require_permission("leaves:read"))):
+    def get_leave_balances(
+        year: Optional[int] = Query(default=None, ge=2000, le=2100),
+        user: Dict[str, Any] = Depends(require_permission("leaves:read")),
+    ):
+        target_year = year or datetime.now(timezone.utc).year
         allowances = {"ANNUAL": 20, "SICK": 10, "PARENTAL": 60, "UNPAID": 30}
+        raw_quotas = os.environ.get("LEAVE_QUOTAS_JSON")
+        if raw_quotas:
+            try:
+                parsed = json.loads(raw_quotas)
+                for k in allowances:
+                    if isinstance(parsed.get(k), int) and parsed[k] >= 0:
+                        allowances[k] = parsed[k]
+            except Exception:
+                pass
+
+        year_start = date(target_year, 1, 1)
+        year_end = date(target_year, 12, 31)
         leaves = repo.list_leaves(employee_id=str(user["eid"]))
         used: Dict[str, int] = defaultdict(int)
         for lv in leaves:
             if lv["status"] == "APPROVED":
-                d1 = date.fromisoformat(lv["start_date"])
-                d2 = date.fromisoformat(lv["end_date"])
-                days = max(1, (d2 - d1).days + 1)
-                used[lv["type"]] += days
+                d1 = max(date.fromisoformat(lv["start_date"]), year_start)
+                d2 = min(date.fromisoformat(lv["end_date"]), year_end)
+                if d2 >= d1:
+                    used[lv["type"]] += (d2 - d1).days + 1
         return {
+            "year": target_year,
             "balances": [
                 {
                     "type": ltype,
@@ -341,7 +370,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                     "remaining": max(0, total - used[ltype]),
                 }
                 for ltype, total in allowances.items()
-            ]
+            ],
         }
 
     def _csv_response(filename: str, headers: List[str], rows: List[List[Any]]) -> StreamingResponse:
