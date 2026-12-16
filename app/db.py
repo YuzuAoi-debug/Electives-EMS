@@ -505,3 +505,89 @@ class EMSRepository:
                 "UPDATE conversation_members SET last_read_at = ? WHERE conversation_id = ? AND employee_id = ?",
                 (_utc_now(), conversation_id, employee_id),
             )
+
+    def create_attendance_session(self, data: Dict[str, Any], created_by: str) -> Dict[str, Any]:
+        sid = str(uuid.uuid4())
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO attendance_sessions (id, title, session_date, window_start, window_end, is_active, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                (sid, data["title"], data["session_date"], data["window_start"], data["window_end"], created_by, now),
+            )
+            row = conn.execute("SELECT * FROM attendance_sessions WHERE id = ?", (sid,)).fetchone()
+            return dict(row)
+
+    def list_attendance_sessions(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM attendance_sessions ORDER BY created_at DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_attendance_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM attendance_sessions WHERE id = ?", (session_id,)).fetchone()
+            return dict(row) if row else None
+
+    def check_in_attendance(self, session_id: str, employee_id: str, status_val: str = "PRESENT") -> Dict[str, Any]:
+        now = _utc_now()
+        rid = str(uuid.uuid4())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO attendance_records (id, session_id, employee_id, status, checked_in_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (rid, session_id, employee_id, status_val, now, now, now),
+            )
+            row = conn.execute(
+                """
+                SELECT ar.*, e.full_name AS employee_name, e.department AS department, s.title AS session_title
+                FROM attendance_records ar
+                JOIN employees e ON e.id = ar.employee_id
+                JOIN attendance_sessions s ON s.id = ar.session_id
+                WHERE ar.id = ?
+                """,
+                (rid,),
+            ).fetchone()
+            return dict(row)
+
+    def list_attendance_records(self, employee_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            q = """
+                SELECT ar.*, e.full_name AS employee_name, e.department AS department, s.title AS session_title
+                FROM attendance_records ar
+                JOIN employees e ON e.id = ar.employee_id
+                JOIN attendance_sessions s ON s.id = ar.session_id
+            """
+            if employee_id:
+                rows = conn.execute(q + " WHERE ar.employee_id = ? ORDER BY ar.checked_in_at DESC", (employee_id,)).fetchall()
+            else:
+                rows = conn.execute(q + " ORDER BY ar.checked_in_at DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def correct_attendance_record(self, record_id: str, status_val: str, corrected_by: str, reason: str) -> Optional[Dict[str, Any]]:
+        now = _utc_now()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE attendance_records
+                SET status = ?, corrected_by = ?, correction_reason = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (status_val, corrected_by, reason, now, record_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                """
+                SELECT ar.*, e.full_name AS employee_name, e.department AS department, s.title AS session_title
+                FROM attendance_records ar
+                JOIN employees e ON e.id = ar.employee_id
+                JOIN attendance_sessions s ON s.id = ar.session_id
+                WHERE ar.id = ?
+                """,
+                (record_id,),
+            ).fetchone()
+            return dict(row)

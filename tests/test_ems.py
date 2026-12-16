@@ -305,3 +305,48 @@ def test_avatar_upload_validation_and_ownership(client: TestClient):
     img = client.get("/api/employees/emp-004/avatar")
     assert img.status_code == 200
     assert img.content == png_bytes
+
+
+def test_attendance_qr_auth_expiry_duplicate_and_correction(client: TestClient):
+    from datetime import datetime, timezone
+    from app.security import create_qr_token
+
+    # Employee cannot create attendance session (403)
+    _login(client, "jonas.lindqvist@meridian.corp")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert client.post(
+        "/api/attendance/sessions",
+        json={"title": "Morning", "session_date": today, "window_start": "00:00", "window_end": "23:59"},
+    ).status_code == 403
+
+    # Department lead creates active session and generates QR
+    _login(client, "priya.nair@meridian.corp")
+    s_res = client.post(
+        "/api/attendance/sessions",
+        json={"title": "Morning", "session_date": today, "window_start": "00:00", "window_end": "23:59"},
+    )
+    assert s_res.status_code == 201
+    sid = s_res.json()["item"]["id"]
+    qr_token = client.get(f"/api/attendance/sessions/{sid}/qr").json()["token"]
+
+    # Expired QR token rejected (400)
+    _login(client, "jonas.lindqvist@meridian.corp")
+    expired_token = create_qr_token(sid, ttl_seconds=-10)
+    assert client.post("/api/attendance/check-in", json={"qr_token": expired_token}).status_code == 400
+
+    # Valid check-in records server timestamp and session employee_id
+    ci = client.post("/api/attendance/check-in", json={"qr_token": qr_token, "employee_id": "emp-001"})
+    assert ci.status_code == 201
+    rec = ci.json()["item"]
+    assert rec["employee_id"] == "emp-004"
+    assert rec["checked_in_at"]
+
+    # Duplicate scan rejected (409)
+    assert client.post("/api/attendance/check-in", json={"qr_token": qr_token}).status_code == 409
+
+    # HR/Admin can correct record with reason; Employee cannot (403)
+    assert client.patch(f"/api/attendance/records/{rec['id']}", json={"status": "LATE", "reason": "Bus delay"}).status_code == 403
+    _login(client, "elena.vance@meridian.corp")
+    corr = client.patch(f"/api/attendance/records/{rec['id']}", json={"status": "LATE", "reason": "Bus delay"})
+    assert corr.status_code == 200
+    assert corr.json()["item"]["status"] == "LATE"

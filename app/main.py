@@ -19,6 +19,9 @@ from postgrest.exceptions import APIError
 
 from app.db import EMSRepository
 from app.schemas import (
+    AttendanceCheckInRequest,
+    AttendanceCorrectionRequest,
+    AttendanceSessionCreate,
     DirectChatCreate,
     EmployeeCreate,
     EmployeeUpdate,
@@ -38,10 +41,12 @@ from app.security import (
     SESSION_TTL_SECONDS,
     AccountLockout,
     RateLimiter,
+    create_qr_token,
     create_session_token,
     hash_password,
     has_permission,
     verify_password,
+    verify_qr_token,
     verify_session_token,
 )
 
@@ -571,6 +576,91 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         if res == "FORBIDDEN":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own messages")
         return {"ok": True}
+
+    # --- Attendance & QR Check-in ---
+    @app.post("/api/attendance/sessions", status_code=status.HTTP_201_CREATED)
+    def create_attendance_session(
+        body: AttendanceSessionCreate,
+        request: Request,
+        user: Dict[str, Any] = Depends(require_permission("attendance:manage")),
+    ):
+        sess = repo.create_attendance_session(body.model_dump(), str(user["eid"]))
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "ATTENDANCE_SESSION_CREATE", "attendance_session", sess["id"], body.title, ip)
+        return {"item": sess}
+
+    @app.get("/api/attendance/sessions")
+    def list_attendance_sessions(user: Dict[str, Any] = Depends(get_current_user)):
+        return {"items": repo.list_attendance_sessions()}
+
+    @app.get("/api/attendance/sessions/{session_id}/qr")
+    def get_attendance_qr(
+        session_id: str,
+        user: Dict[str, Any] = Depends(require_permission("attendance:manage")),
+    ):
+        sess = repo.get_attendance_session(session_id)
+        if not sess or not sess.get("is_active"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active attendance session not found")
+        return {"token": create_qr_token(session_id, ttl_seconds=120), "expires_in": 120}
+
+    @app.post("/api/attendance/check-in", status_code=status.HTTP_201_CREATED)
+    def attendance_check_in(
+        body: AttendanceCheckInRequest,
+        request: Request,
+        user: Dict[str, Any] = Depends(get_current_user),
+    ):
+        payload = verify_qr_token(body.qr_token)
+        if not payload:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired QR token")
+        sid = str(payload["sid"])
+        sess = repo.get_attendance_session(sid)
+        if not sess or not sess.get("is_active"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Attendance session is inactive")
+
+        now_dt = datetime.now(timezone.utc)
+        now_date = now_dt.strftime("%Y-%m-%d")
+        now_hm = now_dt.strftime("%H:%M")
+        if now_date != sess["session_date"] or not (sess["window_start"] <= now_hm <= sess["window_end"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Check-in outside configured session time window")
+
+        eid = str(user["eid"])
+        try:
+            rec = repo.check_in_attendance(sid, eid, "PRESENT")
+        except (sqlite3.IntegrityError, APIError):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already checked in for this session")
+
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "ATTENDANCE_CHECKIN", "attendance_record", rec["id"], f"Session {sid}", ip)
+        return {"item": rec}
+
+    @app.get("/api/attendance/records")
+    def list_attendance_records(user: Dict[str, Any] = Depends(get_current_user)):
+        if user["role"] == "EMPLOYEE":
+            rows = repo.list_attendance_records(employee_id=str(user["eid"]))
+        else:
+            rows = repo.list_attendance_records()
+        return {"items": rows}
+
+    @app.patch("/api/attendance/records/{record_id}")
+    def correct_attendance_record(
+        record_id: str,
+        body: AttendanceCorrectionRequest,
+        request: Request,
+        user: Dict[str, Any] = Depends(require_permission("attendance:correct")),
+    ):
+        rec = repo.correct_attendance_record(record_id, body.status, str(user["eid"]), body.reason)
+        if not rec:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attendance record not found")
+        ip = request.client.host if request.client else "unknown"
+        repo.log_audit(str(user["uid"]), str(user["email"]), "ATTENDANCE_CORRECT", "attendance_record", record_id, f"{body.status}: {body.reason}", ip)
+        return {"item": rec}
+
+    @app.get("/api/attendance/export")
+    def export_attendance(user: Dict[str, Any] = Depends(get_current_user)):
+        rows = repo.list_attendance_records(employee_id=str(user["eid"])) if user["role"] == "EMPLOYEE" else repo.list_attendance_records()
+        headers = ["id", "session_title", "employee_name", "department", "status", "checked_in_at", "correction_reason"]
+        data_rows = [[r.get(h, "") for h in headers] for r in rows]
+        return _csv_response("meridian-attendance.csv", headers, data_rows)
 
     if PUBLIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(PUBLIC_DIR)), name="static")

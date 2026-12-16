@@ -27,6 +27,8 @@ PERMISSIONS: Dict[str, Set[str]] = {
         "leaves:create",
         "leaves:review",
         "audit:read",
+        "attendance:manage",
+        "attendance:correct",
     },
     "HR_MANAGER": {
         "employees:read",
@@ -36,12 +38,15 @@ PERMISSIONS: Dict[str, Set[str]] = {
         "leaves:create",
         "leaves:review",
         "audit:read",
+        "attendance:manage",
+        "attendance:correct",
     },
     "DEPARTMENT_LEAD": {
         "employees:read",
         "leaves:read",
         "leaves:create",
         "leaves:review",
+        "attendance:manage",
     },
     "EMPLOYEE": {
         "employees:read",
@@ -125,6 +130,35 @@ def verify_session_token(token: str) -> Optional[Dict[str, object]]:
 
 def has_permission(role: str, permission: str) -> bool:
     return permission in PERMISSIONS.get(role, set())
+
+
+def create_qr_token(session_id: str, ttl_seconds: int = 120) -> str:
+    payload = {
+        "sid": session_id,
+        "jti": secrets.token_hex(8),
+        "exp": int(time.time()) + ttl_seconds,
+    }
+    payload_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode("ascii").rstrip("=")
+    sig = hmac.new(_get_secret(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    sig_b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+    return f"{payload_b64}.{sig_b64}"
+
+
+def verify_qr_token(token: str) -> Optional[Dict[str, object]]:
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected_sig = hmac.new(_get_secret(), payload_b64.encode("ascii"), hashlib.sha256).digest()
+        expected_sig_b64 = base64.urlsafe_b64encode(expected_sig).decode("ascii").rstrip("=")
+        if not hmac.compare_digest(sig_b64, expected_sig_b64):
+            return None
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
 
 
 class RateLimiter:

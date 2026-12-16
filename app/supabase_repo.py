@@ -430,3 +430,58 @@ class SupabaseEMSRepository:
 
     def mark_conversation_read(self, conversation_id: str, employee_id: str) -> None:
         self.client.table("conversation_members").update({"last_read_at": _utc_now()}).eq("conversation_id", conversation_id).eq("employee_id", employee_id).execute()
+
+    def create_attendance_session(self, data: Dict[str, Any], created_by: str) -> Dict[str, Any]:
+        sid = str(uuid.uuid4())
+        now = _utc_now()
+        res = self.client.table("attendance_sessions").insert({
+            "id": sid, "title": data["title"], "session_date": data["session_date"],
+            "window_start": data["window_start"], "window_end": data["window_end"],
+            "is_active": 1, "created_by": created_by, "created_at": now,
+        }).execute()
+        return res.data[0]
+
+    def list_attendance_sessions(self) -> List[Dict[str, Any]]:
+        return (self.client.table("attendance_sessions").select("*").order("created_at", desc=True).execute()).data or []
+
+    def get_attendance_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        res = self.client.table("attendance_sessions").select("*").eq("id", session_id).limit(1).execute()
+        return res.data[0] if res.data else None
+
+    def _enrich_attendance(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not rows:
+            return []
+        emps = {e["id"]: e for e in (self.client.table("employees").select("id,full_name,department").execute().data or [])}
+        sess = {s["id"]: s for s in (self.client.table("attendance_sessions").select("id,title").execute().data or [])}
+        for r in rows:
+            emp = emps.get(r["employee_id"], {})
+            r["employee_name"] = emp.get("full_name", r["employee_id"])
+            r["department"] = emp.get("department", "-")
+            r["session_title"] = sess.get(r["session_id"], {}).get("title", r["session_id"])
+        return rows
+
+    def check_in_attendance(self, session_id: str, employee_id: str, status_val: str = "PRESENT") -> Dict[str, Any]:
+        now = _utc_now()
+        res = self.client.table("attendance_records").insert({
+            "id": str(uuid.uuid4()), "session_id": session_id, "employee_id": employee_id,
+            "status": status_val, "checked_in_at": now, "created_at": now, "updated_at": now,
+        }).execute()
+        return self._enrich_attendance(res.data)[0]
+
+    def list_attendance_records(self, employee_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        q = self.client.table("attendance_records").select("*")
+        if employee_id:
+            q = q.eq("employee_id", employee_id)
+        rows = q.order("checked_in_at", desc=True).execute().data or []
+        return self._enrich_attendance(rows)
+
+    def correct_attendance_record(self, record_id: str, status_val: str, corrected_by: str, reason: str) -> Optional[Dict[str, Any]]:
+        res = (
+            self.client.table("attendance_records")
+            .update({"status": status_val, "corrected_by": corrected_by, "correction_reason": reason, "updated_at": _utc_now()})
+            .eq("id", record_id)
+            .execute()
+        )
+        if not res.data:
+            return None
+        return self._enrich_attendance(res.data)[0]

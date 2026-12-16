@@ -160,3 +160,27 @@ class MessageUpdate(BaseModel):
         if not cleaned:
             raise ValueError("Message cannot be empty")
         return cleaned
+
+
+class AttendanceSessionCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=100)
+    session_date: str
+    window_start: str
+    window_end: str
+
+    @field_validator("session_date")
+    @classmethod
+    def validate_session_date(cls, v: str) -> str:
+        if not DATE_RE.match(v):
+            raise ValueError("Date must be YYYY-MM-DD")
+        date.fromisoformat(v)
+        return v
+
+
+class AttendanceCheckInRequest(BaseModel):
+    qr_token: str = Field(min_length=10, max_length=512)
+
+
+class AttendanceCorrectionRequest(BaseModel):
+    status: Literal["PRESENT", "LATE", "ABSENT", "EXCUSED"]
+    reason: str = Field(min_length=3, max_length=250)
